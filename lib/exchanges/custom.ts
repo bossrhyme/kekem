@@ -63,17 +63,40 @@ export async function fetchParibu(): Promise<OrderBook> {
 }
 
 /**
- * CoinTR — resmi doküman: https://cointr-ex.github.io/openapis/spot.html (Orderbook)
- * GET /v1/spot/market/depths?instId=USDTTRY&limit=100
- * Cevap: { code: "0", msg: "", data: { asks: [["fiyat","miktar"]], bids: [...], uTime } }
+ * CoinTR — iki API sürümü denenir:
+ *  1) v2 (güncel): https://api.cointr.com/api/v2/spot/market/orderbook?symbol=USDTTRY&limit=100
+ *     Doküman: https://www.cointr.com/api-doc/spot/market/get-orderbook
+ *  2) v1 (eski CoinTR Pro): https://api.cointr.pro/v1/spot/market/depths?instId=USDTTRY&limit=100
+ * Cevap: { code, msg, data: { asks: [["fiyat","miktar"]], bids: [...], ts | uTime } }
+ * Adresler COINTR_V2_URL / COINTR_BASE_URL ile değiştirilebilir.
  */
-export async function fetchCoinTr(depth = 100): Promise<OrderBook> {
-  const base = process.env.COINTR_BASE_URL || "https://api.cointr.pro";
-  const j = (await getJson(`${base}/v1/spot/market/depths?instId=USDTTRY&limit=${depth}`)) as any;
-  if (j && j.code !== undefined && String(j.code) !== "0") throw new Error(`CoinTR: ${j.msg || j.code}`);
-  const d = j?.data ?? j;
+const COINTR_OK = new Set(["0", "00000", "200"]);
+
+function parseCoinTr(j: any): OrderBook {
+  if (j && j.code !== undefined && !COINTR_OK.has(String(j.code))) {
+    throw new Error(`kod ${j.code}${j.msg ? `: ${j.msg}` : ""}`);
+  }
+  const d = Array.isArray(j?.data) ? j.data[0] : (j?.data ?? j);
   const bids = toLevels(d?.bids).sort((a, b) => b[0] - a[0]);
   const asks = toLevels(d?.asks).sort((a, b) => a[0] - b[0]);
-  if (!bids.length || !asks.length) throw new Error("CoinTR: beklenmeyen cevap formatı");
-  return { exchange: "cointr", bids, asks, timestamp: Number(d?.uTime) || Date.now() };
+  if (!bids.length || !asks.length) throw new Error("beklenmeyen cevap formatı");
+  return { exchange: "cointr", bids, asks, timestamp: Number(d?.ts ?? d?.uTime) || Date.now() };
+}
+
+export async function fetchCoinTr(depth = 100): Promise<OrderBook> {
+  const v2 = process.env.COINTR_V2_URL || "https://api.cointr.com";
+  const v1 = process.env.COINTR_BASE_URL || "https://api.cointr.pro";
+  const urls = [
+    `${v2}/api/v2/spot/market/orderbook?symbol=USDTTRY&limit=${depth}`,
+    `${v1}/v1/spot/market/depths?instId=USDTTRY&limit=${depth}`,
+  ];
+  const errors: string[] = [];
+  for (const url of urls) {
+    try {
+      return parseCoinTr(await getJson(url));
+    } catch (e) {
+      errors.push(`${new URL(url).host}: ${(e as Error).message}`);
+    }
+  }
+  throw new Error(`CoinTR alınamadı → ${errors.join(" | ")}`);
 }

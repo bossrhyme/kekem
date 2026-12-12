@@ -72,26 +72,46 @@ const B: OrderBook = {
   assert.ok(ops[1].netProfitTry < 0);
 }
 
-// CoinTR adaptörü: resmi dokümandaki örnek cevap formatı
+// CoinTR adaptörü: önce v2, olmazsa v1
 {
   const { fetchCoinTr } = await import("../lib/exchanges/custom");
   const realFetch = globalThis.fetch;
-  let calledUrl = "";
-  globalThis.fetch = (async (url: string) => {
-    calledUrl = String(url);
-    return new Response(
-      JSON.stringify({
-        code: "0",
-        msg: "",
-        data: { asks: [["42.11", "300"], ["42.10", "100"]], bids: [["42.05", "50"], ["42.08", "20"]], uTime: 1 },
+  const calls: string[] = [];
+  const mock = (handler: (url: string) => Response) =>
+    (globalThis.fetch = (async (url: string) => {
+      calls.push(String(url));
+      return handler(String(url));
+    }) as typeof fetch);
+  try {
+    // v2 çalışıyor (Bitget tarzı cevap)
+    mock(() =>
+      Response.json({
+        code: "00000",
+        msg: "success",
+        data: { asks: [["42.11", "300"], ["42.10", "100"]], bids: [["42.05", "50"], ["42.08", "20"]], ts: "1" },
       }),
     );
-  }) as typeof fetch;
-  try {
-    const b = await fetchCoinTr();
-    assert.ok(calledUrl.endsWith("/v1/spot/market/depths?instId=USDTTRY&limit=100"));
-    assert.deepEqual(b.asks[0], [42.1, 100]); // artan sıralı
-    assert.deepEqual(b.bids[0], [42.08, 20]); // azalan sıralı
+    let b = await fetchCoinTr();
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].startsWith("https://api.cointr.com/api/v2/spot/market/orderbook?symbol=USDTTRY"));
+    assert.deepEqual(b.asks[0], [42.1, 100]);
+    assert.deepEqual(b.bids[0], [42.08, 20]);
+
+    // v2 hata veriyor → v1'e düşüyor
+    calls.length = 0;
+    mock((url) =>
+      url.includes("/api/v2/")
+        ? new Response("not found", { status: 404 })
+        : Response.json({ code: "0", msg: "", data: { asks: [["42.2", "10"]], bids: [["42.1", "10"]], uTime: 1 } }),
+    );
+    b = await fetchCoinTr();
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1].includes("api.cointr.pro/v1/spot/market/depths?instId=USDTTRY"));
+    assert.deepEqual(b.asks[0], [42.2, 10]);
+
+    // ikisi de hata → iki sebep de mesajda
+    mock(() => new Response("x", { status: 503 }));
+    await assert.rejects(fetchCoinTr(), /api\.cointr\.com.*\|.*api\.cointr\.pro/);
   } finally {
     globalThis.fetch = realFetch;
   }

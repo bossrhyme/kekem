@@ -23,7 +23,7 @@ borsa çifti için (A'dan al → B'de sat) **emir defteri derinliğine göre ort
 | KuCoin TR | `kucoin` | ccxt | Aynı |
 | Mexc | `mexc` | ccxt | Aynı |
 | WhiteBIT | `whitebit` | ccxt | Aynı |
-| Cointr | `cointr` | özel adaptör | Resmi dokümandaki `/v1/spot/market/depths` |
+| Cointr | `cointr` | özel adaptör | Önce güncel v2 (`api.cointr.com/api/v2/spot/market/orderbook`), olmazsa eski v1 (`api.cointr.pro`) |
 | Paribu | `paribu` | özel adaptör | Herkese açık emir defteri yok, sadece ticker (yaklaşık) |
 
 Bunlar dışındaki platformların (Arbitex, Bilira, Bitexen, Bitlo, Bluex, Citypay, CLTS, Dyor, Finnova,
