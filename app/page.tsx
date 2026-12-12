@@ -1,16 +1,35 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ScanResult } from "@/lib/scan";
+import { STRATEGIES, STRATEGY_LABELS, type Opportunity, type Strategy } from "@/lib/types";
 
 const fmt = (n: number | undefined, d = 4) => (n === undefined || !isFinite(n) ? "—" : n.toFixed(d));
-const cell: React.CSSProperties = { padding: "6px 10px", borderBottom: "1px solid #21262d", textAlign: "right" };
+const tl = (n: number | undefined) =>
+  n === undefined || !isFinite(n) ? "—" : n.toLocaleString("tr-TR", { maximumFractionDigits: 0 });
+const usdt = (n: number) => n.toLocaleString("tr-TR", { maximumFractionDigits: 0 });
+
+const cell: React.CSSProperties = {
+  padding: "6px 10px",
+  borderBottom: "1px solid #21262d",
+  textAlign: "right",
+  whiteSpace: "nowrap",
+};
 const left: React.CSSProperties = { ...cell, textAlign: "left" };
+const tableStyle: React.CSSProperties = { borderCollapse: "collapse", width: "100%", fontVariantNumeric: "tabular-nums" };
+
+function colorFor(o: Opportunity | undefined, min: number) {
+  if (!o) return "#8b949e";
+  if (o.netProfitBinde >= min) return "#3fb950";
+  if (o.netProfitTry > 0) return "#d29922";
+  return "#8b949e";
+}
 
 export default function Page() {
   const [data, setData] = useState<ScanResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [intervalSec, setIntervalSec] = useState(5);
+  const [strategy, setStrategy] = useState<Strategy>("maker");
   const busy = useRef(false);
 
   useEffect(() => {
@@ -40,18 +59,35 @@ export default function Page() {
     };
   }, [intervalSec]);
 
+  const ok = data?.exchanges.filter((e) => e.ok) ?? [];
   const failed = data?.exchanges.filter((e) => !e.ok) ?? [];
-  const ref = data?.config.refSizeUsdt ?? 50000;
-  const refLabel = `${ref.toLocaleString("tr-TR")} USDT`;
+  const min = data?.config.minProfitBinde ?? Infinity;
+  const ref = data?.config.refSizeUsdt ?? 1_000_000;
+  const size = data?.config.tradeSizesUsdt.length === 1 ? data.config.tradeSizesUsdt[0] : undefined;
+  const sizeLabel = size ? `${usdt(size)} USDT` : "en iyi büyüklük";
   const short = (filled: number | undefined) =>
-    filled !== undefined && filled < ref ? ` ↓${Math.floor(filled).toLocaleString("tr-TR")}` : "";
+    filled !== undefined && filled < ref ? ` ↓${usdt(Math.floor(filled))}` : "";
+
+  const sortedPairs = useMemo(
+    () =>
+      [...(data?.pairs ?? [])].sort(
+        (a, b) => (b.results[strategy]?.netProfitBinde ?? -Infinity) - (a.results[strategy]?.netProfitBinde ?? -Infinity),
+      ),
+    [data, strategy],
+  );
+  const matrix = useMemo(() => {
+    const m = new Map<string, Opportunity | undefined>();
+    for (const p of data?.pairs ?? []) m.set(`${p.buyOn}>${p.sellOn}`, p.results[strategy]);
+    return m;
+  }, [data, strategy]);
+  const names = ok.map((e) => e.exchange);
 
   return (
-    <main style={{ maxWidth: 1200, margin: "0 auto", padding: 24 }}>
+    <main style={{ maxWidth: 1280, margin: "0 auto", padding: 24 }}>
       <h1 style={{ fontSize: 22, marginBottom: 4 }}>USDT/TRY Arbitraj Tarayıcı</h1>
       <p style={{ color: "#8b949e", marginTop: 0 }}>
         {data ? `Son tarama: ${new Date(data.at).toLocaleTimeString("tr-TR")}` : "Yükleniyor…"}
-        {data && ` · mod: ${data.config.transferMode} · eşik: %${data.config.minProfitPct}`}
+        {data && ` · hacim: ${sizeLabel} · eşik: binde ${min} · mod: ${data.config.transferMode}`}
         {" · yenileme "}
         <select
           value={intervalSec}
@@ -68,21 +104,22 @@ export default function Page() {
       </p>
 
       <h2 style={{ fontSize: 16 }}>Borsalar</h2>
-      <table style={{ borderCollapse: "collapse", width: "100%", fontVariantNumeric: "tabular-nums" }}>
+      <table style={tableStyle}>
         <thead>
           <tr style={{ color: "#8b949e" }}>
             <th style={left}>Borsa</th>
             <th style={cell}>En iyi alış (bid)</th>
             <th style={cell}>En iyi satış (ask)</th>
-            <th style={cell}>Spread %</th>
-            <th style={cell}>Ort. alış ({refLabel})</th>
-            <th style={cell}>Ort. satış ({refLabel})</th>
+            <th style={cell}>Spread ‰</th>
+            <th style={cell}>Piyasa al ort. ({usdt(ref)})</th>
+            <th style={cell}>Piyasa sat ort. ({usdt(ref)})</th>
+            <th style={cell}>Maker %</th>
             <th style={cell}>Taker %</th>
             <th style={cell}>Gecikme</th>
           </tr>
         </thead>
         <tbody>
-          {data?.exchanges.filter((e) => e.ok).map((e) => (
+          {ok.map((e) => (
             <tr key={e.exchange}>
               <td style={left}>
                 {e.exchange}
@@ -90,7 +127,7 @@ export default function Page() {
               </td>
               <td style={cell}>{fmt(e.bestBid)}</td>
               <td style={cell}>{fmt(e.bestAsk)}</td>
-              <td style={cell}>{fmt(e.spreadPct, 3)}</td>
+              <td style={cell}>{fmt(e.spreadBinde, 2)}</td>
               <td style={cell}>
                 {fmt(e.avgBuyRef)}
                 {short(e.buyDepthUsdt)}
@@ -99,15 +136,16 @@ export default function Page() {
                 {fmt(e.avgSellRef)}
                 {short(e.sellDepthUsdt)}
               </td>
+              <td style={cell}>{(e.makerFee * 100).toFixed(3)}</td>
               <td style={cell}>{(e.takerFee * 100).toFixed(3)}</td>
               <td style={cell}>{e.latencyMs} ms</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p style={{ color: "#8b949e", fontSize: 12 }}>
-        * sadece ticker (derinlik yok), sonuçlar yaklaşık. ↓N: defterde {refLabel} için yeterli derinlik yok,
-        sadece N USDT doldurulabiliyor.
+      <p style={{ color: "#8b949e", fontSize: 12, marginBottom: 4 }}>
+        * sadece ticker (derinlik yok), sonuçlar yaklaşık. ↓N: defter {usdt(ref)} USDT'ye yetmiyor, sadece N USDT
+        doluyor.
       </p>
       {failed.length > 0 && (
         <details style={{ color: "#8b949e", fontSize: 12 }}>
@@ -122,51 +160,126 @@ export default function Page() {
         </details>
       )}
 
-      <h2 style={{ fontSize: 16, marginTop: 28 }}>Fırsatlar (her yön için en iyi büyüklük, komisyonlar düşülmüş)</h2>
-      <table style={{ borderCollapse: "collapse", width: "100%", fontVariantNumeric: "tabular-nums" }}>
-        <thead>
-          <tr style={{ color: "#8b949e" }}>
-            <th style={left}>Al → Sat</th>
-            <th style={cell}>Miktar USDT</th>
-            <th style={cell}>Ort. alış</th>
-            <th style={cell}>Ort. satış</th>
-            <th style={cell}>Ham fark %</th>
-            <th style={cell}>Brüt TL</th>
-            <th style={cell}>Komisyon TL</th>
-            <th style={cell}>Transfer TL</th>
-            <th style={cell}>Net TL</th>
-            <th style={cell}>Net %</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data?.opportunities.map((o) => {
-            const good = o.netProfitPct >= (data?.config.minProfitPct ?? Infinity);
-            const color = good ? "#3fb950" : o.netProfitTry > 0 ? "#d29922" : "#8b949e";
-            return (
-              <tr key={o.buyOn + o.sellOn} style={{ color }}>
-                <td style={left}>
-                  {o.buyOn} → {o.sellOn}
-                  {o.approximate ? " *" : ""}
-                </td>
-                <td style={cell}>
-                  {o.sizeUsdt.toFixed(0)}
-                  {o.depthLimited ? "↓" : ""}
-                </td>
-                <td style={cell}>{fmt(o.avgBuyPrice)}</td>
-                <td style={cell}>{fmt(o.avgSellPrice)}</td>
-                <td style={cell}>{fmt(o.rawSpreadPct, 3)}</td>
-                <td style={cell}>{fmt(o.grossProfitTry, 2)}</td>
-                <td style={cell}>{fmt(o.feesTry, 2)}</td>
-                <td style={cell}>{fmt(o.transferCostTry, 2)}</td>
-                <td style={{ ...cell, fontWeight: 600 }}>{fmt(o.netProfitTry, 2)}</td>
-                <td style={{ ...cell, fontWeight: 600 }}>{fmt(o.netProfitPct, 3)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <h2 style={{ fontSize: 16, marginTop: 28, marginBottom: 8 }}>Yöntem</h2>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {STRATEGIES.map((s) => (
+          <button
+            key={s}
+            onClick={() => setStrategy(s)}
+            style={{
+              padding: "6px 12px",
+              borderRadius: 6,
+              border: "1px solid #30363d",
+              background: s === strategy ? "#1f6feb" : "#161b22",
+              color: "#e6edf3",
+              cursor: "pointer",
+            }}
+          >
+            {STRATEGY_LABELS[s]}
+          </button>
+        ))}
+      </div>
       <p style={{ color: "#8b949e", fontSize: 12 }}>
-        Yeşil: eşiğin üstünde · sarı: kârlı ama eşiğin altında · gri: zararlı. ↓ derinlik yetersiz.
+        Limit al = A'nın en iyi alış fiyatına bekleyen emir yazılır (maker komisyonu). Limit sat = B'nin en iyi satış
+        fiyatına yazılır. Piyasa = defterdeki karşı emirlerle anında dolar (taker komisyonu, {sizeLabel} için defterde
+        ilerlenir). Limit emirlerin dolacağı garanti değildir.
+      </p>
+
+      <h2 style={{ fontSize: 16, marginTop: 20 }}>
+        Net kâr binde (‰) · {STRATEGY_LABELS[strategy]} · {sizeLabel}
+      </h2>
+      <div style={{ overflowX: "auto" }}>
+        <table style={tableStyle}>
+          <thead>
+            <tr style={{ color: "#8b949e" }}>
+              <th style={left}>Al ↓ / Sat →</th>
+              {names.map((n) => (
+                <th key={n} style={cell}>
+                  {n}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {names.map((b) => (
+              <tr key={b}>
+                <td style={{ ...left, color: "#8b949e" }}>{b}</td>
+                {names.map((s) => {
+                  const o = b === s ? undefined : matrix.get(`${b}>${s}`);
+                  return (
+                    <td
+                      key={s}
+                      style={{ ...cell, color: colorFor(o, min), fontWeight: o && o.netProfitBinde >= min ? 700 : 400 }}
+                      title={o ? `${tl(o.netProfitTry)} TL` : undefined}
+                    >
+                      {b === s ? "·" : o ? fmt(o.netProfitBinde, 2) : "—"}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 style={{ fontSize: 16, marginTop: 28 }}>Çiftler (seçili yönteme göre sıralı)</h2>
+      <div style={{ overflowX: "auto" }}>
+        <table style={tableStyle}>
+          <thead>
+            <tr style={{ color: "#8b949e" }}>
+              <th style={left}>Al → Sat</th>
+              <th style={cell}>Alış fiyatı</th>
+              <th style={cell}>Satış fiyatı</th>
+              <th style={cell}>Miktar</th>
+              <th style={cell}>Komisyon TL</th>
+              <th style={cell}>Net TL</th>
+              {STRATEGIES.map((s) => (
+                <th key={s} style={{ ...cell, color: s === strategy ? "#e6edf3" : "#8b949e" }}>
+                  {STRATEGY_LABELS[s]} ‰
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sortedPairs.map((p) => {
+              const o = p.results[strategy];
+              return (
+                <tr key={p.buyOn + p.sellOn}>
+                  <td style={{ ...left, color: colorFor(o, min) }}>
+                    {p.buyOn} → {p.sellOn}
+                    {o?.approximate ? " *" : ""}
+                  </td>
+                  <td style={cell} title={o?.buyIsMaker ? `Kuyrukta önünüzde ${usdt(o.buyQueueUsdt ?? 0)} USDT` : undefined}>
+                    {fmt(o?.avgBuyPrice)}
+                    {o?.buyIsMaker ? " L" : ""}
+                  </td>
+                  <td style={cell} title={o?.sellIsMaker ? `Kuyrukta önünüzde ${usdt(o.sellQueueUsdt ?? 0)} USDT` : undefined}>
+                    {fmt(o?.avgSellPrice)}
+                    {o?.sellIsMaker ? " L" : ""}
+                  </td>
+                  <td style={cell}>
+                    {o ? usdt(o.sizeUsdt) : "—"}
+                    {o?.depthLimited ? "↓" : ""}
+                  </td>
+                  <td style={cell}>{tl(o?.feesTry)}</td>
+                  <td style={{ ...cell, fontWeight: 600, color: colorFor(o, min) }}>{tl(o?.netProfitTry)}</td>
+                  {STRATEGIES.map((s) => {
+                    const x = p.results[s];
+                    return (
+                      <td key={s} style={{ ...cell, color: colorFor(x, min), fontWeight: s === strategy ? 700 : 400 }}>
+                        {fmt(x?.netProfitBinde, 2)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p style={{ color: "#8b949e", fontSize: 12 }}>
+        Yeşil: eşiğin üstünde · sarı: kârlı ama eşiğin altında · gri: zararlı. L: limit (bekleyen) emir fiyatı; üstüne
+        gelince kuyrukta önünüzdeki miktar görünür. ↓ defter yetmedi.
       </p>
     </main>
   );

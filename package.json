@@ -9,7 +9,7 @@
     "start": "next start",
     "scan": "tsx scripts/scan-once.ts",
     "bot": "tsx scripts/bot.ts",
-    "test": "tsx tests/arb.test.ts",
+    "test": "tsx tests/arb.test.ts && tsx tests/executor.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

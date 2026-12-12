@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   let notified = false;
   if (result.profitable.length) {
     const text =
-      `USDT/TRY arbitraj fırsatı (${result.config.transferMode})\n\n` +
+      `USDT/TRY arbitraj fırsatı (eşik binde ${result.config.minProfitBinde}, ${result.config.transferMode})\n\n` +
       result.profitable.slice(0, 5).map(formatOpportunity).join("\n\n");
     notified = await sendTelegram(text);
   }
@@ -33,6 +33,6 @@ export async function GET(req: NextRequest) {
     profitable: result.profitable.length,
     notified,
     failed: result.exchanges.filter((e) => !e.ok).map((e) => `${e.exchange}: ${e.error}`),
-    top: result.opportunities[0] ?? null,
+    top: result.profitable[0] ?? null,
   });
 }

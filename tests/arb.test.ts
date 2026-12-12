@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { evaluate, findOpportunities, walkBook } from "../lib/arb";
+import { evaluate, evaluatePairs, findOpportunities, walkBook } from "../lib/arb";
 import { loadConfig } from "../lib/config";
 import type { OrderBook } from "../lib/types";
 
@@ -17,6 +17,7 @@ const near = (a: number, b: number, eps = 1e-6) =>
 const cfg = loadConfig({
   EXCHANGES: "a,b",
   TAKER_FEES: '{"a":0.001,"b":0.002}',
+  MAKER_FEES: '{"a":0.0005,"b":0.0004}',
   USDT_WITHDRAW_FEES: '{"a":1}',
   TRY_WITHDRAW_FEES: '{"b":5}',
   TRADE_SIZES_USDT: "100,1000",
@@ -44,8 +45,9 @@ const B: OrderBook = {
   near(o.feesTry, cost * 0.001 + proceeds * 0.002);
   near(o.netProfitTry, proceeds - cost - cost * 0.001 - proceeds * 0.002);
   assert.equal(o.transferCostTry, 0); // inventory modu
-  assert.equal(o.worstBuyPrice, 40.05);
-  assert.equal(o.worstSellPrice, 40.3);
+  assert.equal(o.buyOrderPrice, 40.05);
+  assert.equal(o.sellOrderPrice, 40.3);
+  near(o.netProfitBinde, (o.netProfitTry / cost) * 1000);
   assert.equal(o.depthLimited, false);
 }
 
@@ -70,6 +72,68 @@ const B: OrderBook = {
   assert.equal(ops[0].buyOn, "a");
   assert.ok(ops[0].netProfitTry > 0);
   assert.ok(ops[1].netProfitTry < 0);
+}
+
+// Limit al + limit sat: A'nın en iyi alışına (39.9) yaz, B'nin en iyi satışına (40.5) yaz; maker komisyonu
+{
+  const o = evaluate(A, B, 1000, cfg, "maker")!;
+  assert.equal(o.buyOrderPrice, 39.9);
+  assert.equal(o.sellOrderPrice, 40.5);
+  assert.equal(o.sizeUsdt, 1000); // limitte defter derinliği sınırlamaz
+  assert.equal(o.buyQueueUsdt, 1000); // A'da 39.9'da önümüzde bekleyen
+  assert.equal(o.sellQueueUsdt, 1000);
+  const cost = 1000 * 39.9;
+  const proceeds = 1000 * 40.5;
+  near(o.feesTry, cost * 0.0005 + proceeds * 0.0004);
+  near(o.netProfitTry, proceeds - cost - cost * 0.0005 - proceeds * 0.0004);
+}
+
+// Limit al + piyasa sat: A'da 39.9 limit (maker), B'de bids üzerinde ilerle (taker)
+{
+  const o = evaluate(A, B, 1000, cfg, "maker_taker")!;
+  const cost = 1000 * 39.9;
+  const proceeds = 300 * 40.4 + 700 * 40.3;
+  near(o.netProfitTry, proceeds - cost - cost * 0.0005 - proceeds * 0.002);
+  assert.equal(o.buyIsMaker, true);
+  assert.equal(o.sellIsMaker, false);
+}
+
+// Piyasa al + limit sat: A'nın asks'inde ilerle (taker), B'de 40.5 limit (maker); A derinliği 1000 ile sınırlı
+{
+  const o = evaluate(A, B, 5000, cfg, "taker_maker")!;
+  assert.equal(o.sizeUsdt, 1000);
+  assert.equal(o.depthLimited, true);
+  const cost = 500 * 40 + 500 * 40.05;
+  const proceeds = 1000 * 40.5;
+  near(o.netProfitTry, proceeds - cost - cost * 0.001 - proceeds * 0.0004);
+}
+
+// Konuşmadaki örnek: 1M USDT, 51.17'den limit al, 51.21'den limit sat, taraf başı %0,02 maker → 19.524 TL
+{
+  const c = loadConfig({ MAKER_FEES: '{"x":0.0002,"y":0.0002}', TRADE_SIZES_USDT: "1000000" });
+  const X: OrderBook = { exchange: "x", bids: [[51.17, 5000]], asks: [[51.18, 5000]], timestamp: 0 };
+  const Y: OrderBook = { exchange: "y", bids: [[51.2, 5000]], asks: [[51.21, 5000]], timestamp: 0 };
+  const o = evaluate(X, Y, 1_000_000, c, "maker")!;
+  near(o.grossProfitTry, 40_000, 1e-3);
+  near(o.netProfitTry, 19_524, 1e-3);
+  near(o.netProfitBinde, (19_524 / 51_170_000) * 1000, 1e-9);
+}
+
+// evaluatePairs: her çift için dört yöntem
+{
+  const pairs = evaluatePairs([A, B], cfg);
+  assert.equal(pairs.length, 2);
+  for (const p of pairs) assert.deepEqual(Object.keys(p.results).sort(), ["maker", "maker_taker", "taker", "taker_maker"]);
+}
+
+// Varsayılanlar: 1M USDT, eşik binde 0,5; eski MIN_PROFIT_PCT binde'ye çevrilir
+{
+  const d = loadConfig({});
+  assert.deepEqual(d.tradeSizesUsdt, [1_000_000]);
+  assert.equal(d.refSizeUsdt, 1_000_000);
+  assert.equal(d.minProfitBinde, 0.5);
+  assert.equal(loadConfig({ MIN_PROFIT_PCT: "0.15" }).minProfitBinde, 1.5);
+  assert.equal(loadConfig({ MIN_PROFIT_BINDE: "2", MIN_PROFIT_PCT: "0.15" }).minProfitBinde, 2);
 }
 
 // CoinTR adaptörü: önce v2, olmazsa v1
@@ -115,13 +179,6 @@ const B: OrderBook = {
   } finally {
     globalThis.fetch = realFetch;
   }
-}
-
-// Varsayılan büyüklük 50.000 USDT
-{
-  const d = loadConfig({});
-  assert.deepEqual(d.tradeSizesUsdt, [50000]);
-  assert.equal(d.refSizeUsdt, 50000);
 }
 
 console.log("Tüm testler geçti ✔");
