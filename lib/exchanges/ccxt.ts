@@ -3,7 +3,7 @@ import type { OrderBook } from "../types";
 
 export const SYMBOL = "USDT/TRY";
 
-export const CCXT_IDS = ["btcturk", "binance", "okx", "bybit", "gate", "kucoin", "mexc", "htx"];
+export const CCXT_IDS = ["btcturk", "binance", "okx", "bybit", "gate", "kucoin", "mexc", "htx", "whitebit"];
 
 // Sıcak (warm) serverless çağrıları ve bot döngüsü arasında örnekleri yeniden kullan.
 const instances = new Map<string, Exchange>();
@@ -23,7 +23,7 @@ export function getCcxt(id: string): Exchange {
     password: process.env[`${up}_API_PASSWORD`] || undefined,
     options: { defaultType: "spot" },
   };
-  // Ör. OKX TR için OKX_HOSTNAME=tr.okx.com denenebilir
+  // Ör. OKX TR için OKX_HOSTNAME=tr.okx.com, Bybit TR için BYBIT_HOSTNAME=bybit.tr denenebilir
   const host = process.env[`${up}_HOSTNAME`];
   if (host) opts.hostname = host;
   ex = new Ctor(opts);
@@ -48,7 +48,7 @@ async function ensureMarkets(id: string, ex: Exchange) {
   await p;
 }
 
-export async function fetchCcxtBook(id: string, depth = 50): Promise<OrderBook> {
+export async function fetchCcxtBook(id: string, depth = 100): Promise<OrderBook> {
   const ex = getCcxt(id);
   await ensureMarkets(id, ex);
   if (!ex.markets?.[SYMBOL]) throw new Error(`${SYMBOL} paritesi bu borsada yok`);

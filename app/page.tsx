@@ -41,6 +41,10 @@ export default function Page() {
   }, [intervalSec]);
 
   const failed = data?.exchanges.filter((e) => !e.ok) ?? [];
+  const ref = data?.config.refSizeUsdt ?? 50000;
+  const refLabel = `${ref.toLocaleString("tr-TR")} USDT`;
+  const short = (filled: number | undefined) =>
+    filled !== undefined && filled < ref ? ` ↓${Math.floor(filled).toLocaleString("tr-TR")}` : "";
 
   return (
     <main style={{ maxWidth: 1200, margin: "0 auto", padding: 24 }}>
@@ -71,6 +75,8 @@ export default function Page() {
             <th style={cell}>En iyi alış (bid)</th>
             <th style={cell}>En iyi satış (ask)</th>
             <th style={cell}>Spread %</th>
+            <th style={cell}>Ort. alış ({refLabel})</th>
+            <th style={cell}>Ort. satış ({refLabel})</th>
             <th style={cell}>Taker %</th>
             <th style={cell}>Gecikme</th>
           </tr>
@@ -85,13 +91,24 @@ export default function Page() {
               <td style={cell}>{fmt(e.bestBid)}</td>
               <td style={cell}>{fmt(e.bestAsk)}</td>
               <td style={cell}>{fmt(e.spreadPct, 3)}</td>
+              <td style={cell}>
+                {fmt(e.avgBuyRef)}
+                {short(e.buyDepthUsdt)}
+              </td>
+              <td style={cell}>
+                {fmt(e.avgSellRef)}
+                {short(e.sellDepthUsdt)}
+              </td>
               <td style={cell}>{(e.takerFee * 100).toFixed(3)}</td>
               <td style={cell}>{e.latencyMs} ms</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p style={{ color: "#8b949e", fontSize: 12 }}>* sadece ticker (derinlik yok), sonuçlar yaklaşık.</p>
+      <p style={{ color: "#8b949e", fontSize: 12 }}>
+        * sadece ticker (derinlik yok), sonuçlar yaklaşık. ↓N: defterde {refLabel} için yeterli derinlik yok,
+        sadece N USDT doldurulabiliyor.
+      </p>
       {failed.length > 0 && (
         <details style={{ color: "#8b949e", fontSize: 12 }}>
           <summary style={{ cursor: "pointer" }}>Veri alınamayan borsalar gizlendi ({failed.length})</summary>

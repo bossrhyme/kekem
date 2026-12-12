@@ -72,4 +72,36 @@ const B: OrderBook = {
   assert.ok(ops[1].netProfitTry < 0);
 }
 
+// CoinTR adaptörü: resmi dokümandaki örnek cevap formatı
+{
+  const { fetchCoinTr } = await import("../lib/exchanges/custom");
+  const realFetch = globalThis.fetch;
+  let calledUrl = "";
+  globalThis.fetch = (async (url: string) => {
+    calledUrl = String(url);
+    return new Response(
+      JSON.stringify({
+        code: "0",
+        msg: "",
+        data: { asks: [["42.11", "300"], ["42.10", "100"]], bids: [["42.05", "50"], ["42.08", "20"]], uTime: 1 },
+      }),
+    );
+  }) as typeof fetch;
+  try {
+    const b = await fetchCoinTr();
+    assert.ok(calledUrl.endsWith("/v1/spot/market/depths?instId=USDTTRY&limit=100"));
+    assert.deepEqual(b.asks[0], [42.1, 100]); // artan sıralı
+    assert.deepEqual(b.bids[0], [42.08, 20]); // azalan sıralı
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+// Varsayılan büyüklük 50.000 USDT
+{
+  const d = loadConfig({});
+  assert.deepEqual(d.tradeSizesUsdt, [50000]);
+  assert.equal(d.refSizeUsdt, 50000);
+}
+
 console.log("Tüm testler geçti ✔");

@@ -6,11 +6,17 @@
 import type { Level, OrderBook } from "../types";
 
 async function getJson(url: string, timeoutMs = 8000): Promise<unknown> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { accept: "application/json", "user-agent": "usdt-try-arb/0.1" },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { accept: "application/json", "user-agent": "usdt-try-arb/0.1" },
+      cache: "no-store",
+    });
+  } catch (e) {
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+    throw new Error(`${url} isteği başarısız: ${cause?.code ?? cause?.message ?? (e as Error).message}`);
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
   return res.json();
 }
@@ -24,7 +30,7 @@ const toLevels = (rows: unknown): Level[] =>
     : [];
 
 /** Binance TR — https://www.binance.tr/open/v1/market/depth?symbol=USDT_TRY */
-export async function fetchBinanceTr(depth = 50): Promise<OrderBook> {
+export async function fetchBinanceTr(depth = 100): Promise<OrderBook> {
   const base = process.env.BINANCETR_BASE_URL || "https://www.binance.tr";
   const j = (await getJson(`${base}/open/v1/market/depth?symbol=USDT_TRY&limit=${depth}`)) as any;
   if (j && typeof j.code === "number" && j.code !== 0) throw new Error(`Binance TR: ${j.msg ?? j.code}`);
@@ -54,4 +60,20 @@ export async function fetchParibu(): Promise<OrderBook> {
     timestamp: Date.now(),
     topOfBookOnly: true,
   };
+}
+
+/**
+ * CoinTR — resmi doküman: https://cointr-ex.github.io/openapis/spot.html (Orderbook)
+ * GET /v1/spot/market/depths?instId=USDTTRY&limit=100
+ * Cevap: { code: "0", msg: "", data: { asks: [["fiyat","miktar"]], bids: [...], uTime } }
+ */
+export async function fetchCoinTr(depth = 100): Promise<OrderBook> {
+  const base = process.env.COINTR_BASE_URL || "https://api.cointr.pro";
+  const j = (await getJson(`${base}/v1/spot/market/depths?instId=USDTTRY&limit=${depth}`)) as any;
+  if (j && j.code !== undefined && String(j.code) !== "0") throw new Error(`CoinTR: ${j.msg || j.code}`);
+  const d = j?.data ?? j;
+  const bids = toLevels(d?.bids).sort((a, b) => b[0] - a[0]);
+  const asks = toLevels(d?.asks).sort((a, b) => a[0] - b[0]);
+  if (!bids.length || !asks.length) throw new Error("CoinTR: beklenmeyen cevap formatı");
+  return { exchange: "cointr", bids, asks, timestamp: Number(d?.uTime) || Date.now() };
 }

@@ -11,17 +11,28 @@ borsa çifti için (A'dan al → B'de sat) **emir defteri derinliğine göre ort
 | `GET /api/cron` | Tarama + eşik üstü fırsatta Telegram bildirimi | Vercel ✅ (zamanlama kısıtlı, aşağıya bakın) |
 | `npm run bot` | Sürekli döngü, kağıt üzerinde veya **canlı emir** | VPS / kendi sunucunuz ⚠️ Vercel'de değil |
 
-## Desteklenen borsalar
+## Desteklenen borsalar (SPK listesindeki platformlar)
 
-- **ccxt üzerinden (güvenilir):** `btcturk`, `binance`, `okx`, `bybit`, `gate`, `kucoin`, `mexc`, `htx`.
-  USDT/TRY paritesi olmayan borsa otomatik olarak "parite yok" hatasıyla atlanır.
-  OKX TR için `OKX_HOSTNAME=tr.okx.com` denenebilir.
-- **Özel adaptör (deneysel):** `binancetr` (`/open/v1/market/depth?symbol=USDT_TRY`),
-  `paribu` (`/ticker`; Paribu herkese açık emir defteri vermiyor, sadece en iyi alış/satış
-  olduğu için sonuçlar `*` ile "yaklaşık" işaretlenir). Bu iki endpoint geliştirme sırasında
-  doğrulanamadı; hata verirlerse `lib/exchanges/custom.ts` içindeki parse kısmını cevaba göre düzeltin.
-- Eklemek istediğiniz başka borsa (ICRYPEX, Bitlo vb.) için `custom.ts`'ye aynı kalıpta bir fonksiyon
-  yazıp `lib/exchanges/index.ts` içindeki `CUSTOM` listesine eklemeniz yeterli.
+| SPK listesindeki platform | Bottaki kimlik | Nasıl | Durum |
+|---|---|---|---|
+| Btcturk | `btcturk` | ccxt | Resmi API, güvenilir |
+| Binance Turkey | `binancetr` | özel adaptör | Herkese açık API var, adres doğrulanmadı |
+| OKX TR | `okx` | ccxt (`OKX_HOSTNAME=tr.okx.com` denenebilir) | Global OKX'te USDT-TRY listeleniyor |
+| Bybit | `bybit` | ccxt (`BYBIT_HOSTNAME=bybit.tr` denenebilir) | USDT/TRY Ağustos 2024'te açıldı |
+| Gate | `gate` | ccxt | USDT/TRY varsa çalışır, yoksa gizlenir |
+| KuCoin TR | `kucoin` | ccxt | Aynı |
+| Mexc | `mexc` | ccxt | Aynı |
+| WhiteBIT | `whitebit` | ccxt | Aynı |
+| Cointr | `cointr` | özel adaptör | Resmi dokümandaki `/v1/spot/market/depths` |
+| Paribu | `paribu` | özel adaptör | Herkese açık emir defteri yok, sadece ticker (yaklaşık) |
+
+Bunlar dışındaki platformların (Arbitex, Bilira, Bitexen, Bitlo, Bluex, Citypay, CLTS, Dyor, Finnova,
+Futurance, Fuze, Garanti BBVA Kripto, GMS Global, Hotto, Inveo, Kripdome, Kriptrade, Kuantist,
+Magician of Meta, Midas, Onsmaster, Rootech, Safebit, Stablex, Yuex) için herkese açık, belgelenmiş bir
+emir defteri API'si bulunamadı. Biri API yayınlarsa `lib/exchanges/custom.ts`'ye aynı kalıpta bir
+fonksiyon yazıp `lib/exchanges/index.ts` içindeki `CUSTOM` listesine eklemek yeterli.
+
+Veri alınamayan borsalar tabloda gizlenir; sebebi tablonun altındaki açılır listede görünür.
 
 ## Hesaplama
 
@@ -36,8 +47,10 @@ net       = gelir − maliyet − komisyon − transfer
 net %     = net / maliyet × 100
 ```
 
-`TRADE_SIZES_USDT` listesindeki her büyüklük denenir, her yön için en kârlısı gösterilir.
-Defter yeterince derin değilse miktar kısaltılır (`↓`).
+Varsayılan işlem büyüklüğü **50.000 USDT**'dir (`TRADE_SIZES_USDT`). Birden fazla büyüklük
+yazarsanız her biri denenir, her yön için en kârlısı gösterilir. Defter yeterince derin değilse miktar
+kısaltılır (`↓`). Borsa tablosundaki "Ort. alış / Ort. satış" sütunları da `REF_SIZE_USDT` (varsayılan
+50.000) kadar alım/satımda defterde ulaşılan ortalama fiyattır.
 
 **Kâr eşiği:** iki taraf %0,1 taker ise fark en az ~%0,2 olmadan kâr yoktur. USDT/TRY genelde çok
 likit olduğu için gerçek fırsatlar nadir ve kısa sürelidir; komisyon oranlarınızı `TAKER_FEES` ile

@@ -1,10 +1,11 @@
 import type { BookResult, OrderBook } from "../types";
 import { CCXT_IDS, fetchCcxtBook } from "./ccxt";
-import { fetchBinanceTr, fetchParibu } from "./custom";
+import { fetchBinanceTr, fetchCoinTr, fetchParibu } from "./custom";
 
 const CUSTOM: Record<string, () => Promise<OrderBook>> = {
   binancetr: () => fetchBinanceTr(),
   paribu: () => fetchParibu(),
+  cointr: () => fetchCoinTr(),
 };
 
 export async function fetchBook(id: string): Promise<BookResult> {

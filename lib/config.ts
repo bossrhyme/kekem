@@ -7,6 +7,8 @@ export interface Config {
   tryWithdrawFees: Record<string, number>;
   transferMode: TransferMode;
   tradeSizesUsdt: number[];
+  /** Borsa tablosundaki ortalama alış/satış fiyatlarının hesaplandığı büyüklük (USDT) */
+  refSizeUsdt: number;
   minProfitPct: number;
 }
 
@@ -19,8 +21,10 @@ export const ALL_EXCHANGES = [
   "kucoin",
   "mexc",
   "htx",
+  "whitebit",
   "binancetr",
   "paribu",
+  "cointr",
 ] as const;
 
 /**
@@ -36,8 +40,10 @@ export const DEFAULT_TAKER_FEES: Record<string, number> = {
   kucoin: 0.001,
   mexc: 0.0005,
   htx: 0.002,
+  whitebit: 0.001,
   binancetr: 0.001,
   paribu: 0.0035,
+  cointr: 0.001,
 };
 
 function parseJson<T>(raw: string | undefined, fallback: T): T {
@@ -66,7 +72,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     usdtWithdrawFees: parseJson(env.USDT_WITHDRAW_FEES, {}),
     tryWithdrawFees: parseJson(env.TRY_WITHDRAW_FEES, {}),
     transferMode: mode === "transfer" ? "transfer" : "inventory",
-    tradeSizesUsdt: sizes.length ? sizes : [500, 1000, 2500, 5000, 10000],
+    tradeSizesUsdt: sizes.length ? sizes : [50000],
+    refSizeUsdt: Number(env.REF_SIZE_USDT) > 0 ? Number(env.REF_SIZE_USDT) : 50000,
     minProfitPct: Number(env.MIN_PROFIT_PCT ?? 0.15),
   };
 }
