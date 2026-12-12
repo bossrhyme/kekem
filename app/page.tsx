@@ -40,6 +40,8 @@ export default function Page() {
     };
   }, [intervalSec]);
 
+  const failed = data?.exchanges.filter((e) => !e.ok) ?? [];
+
   return (
     <main style={{ maxWidth: 1200, margin: "0 auto", padding: 24 }}>
       <h1 style={{ fontSize: 22, marginBottom: 4 }}>USDT/TRY Arbitraj Tarayıcı</h1>
@@ -71,11 +73,10 @@ export default function Page() {
             <th style={cell}>Spread %</th>
             <th style={cell}>Taker %</th>
             <th style={cell}>Gecikme</th>
-            <th style={left}>Durum</th>
           </tr>
         </thead>
         <tbody>
-          {data?.exchanges.map((e) => (
+          {data?.exchanges.filter((e) => e.ok).map((e) => (
             <tr key={e.exchange}>
               <td style={left}>
                 {e.exchange}
@@ -86,14 +87,23 @@ export default function Page() {
               <td style={cell}>{fmt(e.spreadPct, 3)}</td>
               <td style={cell}>{(e.takerFee * 100).toFixed(3)}</td>
               <td style={cell}>{e.latencyMs} ms</td>
-              <td style={{ ...left, color: e.ok ? "#3fb950" : "#f85149", maxWidth: 320 }}>
-                {e.ok ? "OK" : e.error}
-              </td>
             </tr>
           ))}
         </tbody>
       </table>
       <p style={{ color: "#8b949e", fontSize: 12 }}>* sadece ticker (derinlik yok), sonuçlar yaklaşık.</p>
+      {failed.length > 0 && (
+        <details style={{ color: "#8b949e", fontSize: 12 }}>
+          <summary style={{ cursor: "pointer" }}>Veri alınamayan borsalar gizlendi ({failed.length})</summary>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            {failed.map((e) => (
+              <li key={e.exchange}>
+                {e.exchange}: {e.error}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <h2 style={{ fontSize: 16, marginTop: 28 }}>Fırsatlar (her yön için en iyi büyüklük, komisyonlar düşülmüş)</h2>
       <table style={{ borderCollapse: "collapse", width: "100%", fontVariantNumeric: "tabular-nums" }}>
